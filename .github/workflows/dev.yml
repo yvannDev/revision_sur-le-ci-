@@ -34,6 +34,7 @@ jobs:
         run: npm run lint
 
   # ── Job 2 : typecheck (en parallèle avec lint) ──
+    # ── Job 2 : typecheck (en parallèle avec lint) ──
   typecheck:
     name: Vérification TypeScript
     runs-on: ubuntu-latest
@@ -50,9 +51,11 @@ jobs:
       - name: Installer les dépendances
         run: npm ci
 
+      - name: Générer les types Next.js
+        run: npx next typegen
+
       - name: Vérifier les types
         run: npx tsc --noEmit
-
   # ── Job 3 : build (attend lint ET typecheck) ──
   build:
     name: Build

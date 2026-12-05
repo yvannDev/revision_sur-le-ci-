@@ -1,10 +1,10 @@
 name: Deploy Prod
 
-# Le prod se lance quand tu pousses un tag de version (ex : v1.0.0)
+# Le prod se lance à chaque push sur la branche master4
 # ou à la main (onglet Actions > Run workflow).
 on:
   push:
-    tags: ["v*"]
+    branches: [master3]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: Lancer ESLint
         run: npm run lint
 
-    # ─────────────────────────────────────────────────────────────
+  # ─────────────────────────────────────────────────────────────
   # JOB 2 : typecheck
   # Rôle : vérifier qu'il n'y a aucune erreur de types TypeScript.
   # Les types Next.js sont générés avant (next typegen), car ils
@@ -68,6 +68,7 @@ jobs:
 
       - name: Vérifier les types
         run: npx tsc --noEmit
+
   # ─────────────────────────────────────────────────────────────
   # JOB 3 : audit
   # Rôle : détecter les failles de sécurité connues dans les

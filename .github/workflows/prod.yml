@@ -40,9 +40,11 @@ jobs:
       - name: Lancer ESLint
         run: npm run lint
 
-  # ─────────────────────────────────────────────────────────────
+    # ─────────────────────────────────────────────────────────────
   # JOB 2 : typecheck
   # Rôle : vérifier qu'il n'y a aucune erreur de types TypeScript.
+  # Les types Next.js sont générés avant (next typegen), car ils
+  # n'existent pas encore sur GitHub (pas de dossier .next).
   # Tourne en parallèle avec lint et audit.
   # ─────────────────────────────────────────────────────────────
   typecheck:
@@ -61,9 +63,11 @@ jobs:
       - name: Installer les dépendances
         run: npm ci
 
+      - name: Générer les types Next.js
+        run: npx next typegen
+
       - name: Vérifier les types
         run: npx tsc --noEmit
-
   # ─────────────────────────────────────────────────────────────
   # JOB 3 : audit
   # Rôle : détecter les failles de sécurité connues dans les

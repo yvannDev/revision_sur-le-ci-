@@ -1,0 +1,104 @@
+name: Deploy Dev
+
+on:
+  push:
+    branches: [master2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: true
+
+jobs:
+  # ── Job 1 : lint (en parallèle avec typecheck) ──
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Lancer ESLint
+        run: npm run lint
+
+  # ── Job 2 : typecheck (en parallèle avec lint) ──
+  typecheck:
+    name: Vérification TypeScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier les types
+        run: npx tsc --noEmit
+
+  # ── Job 3 : build (attend lint ET typecheck) ──
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck]
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire l'application
+        run: npm run build
+
+  # ── Job 4 : deploy (attend build, utilise l'environnement dev) ──
+  deploy:
+    name: Déploiement dev
+    runs-on: ubuntu-latest
+    needs: build
+    environment: dev
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+    steps:
+      - name: Simuler le déploiement
+        run: |
+          echo "Environnement : $APP_ENV"
+          echo "Cible : $SSH_USER@$SSH_HOST:$DEPLOY_PATH"
+          echo "Déploiement simulé (valeurs factices)"
+
+  # ── Job 5 : notify (attend deploy, s'exécute même en cas d'échec) ──
+  notify:
+    name: Notification
+    runs-on: ubuntu-latest
+    needs: deploy
+    if: always()
+    steps:
+      - name: Afficher le résultat
+        run: |
+          echo "Résultat du déploiement dev : ${{ needs.deploy.result }}"

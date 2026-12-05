@@ -1,0 +1,244 @@
+name: Deploy Prod
+
+# Le prod se lance quand tu pousses un tag de version (ex : v1.0.0)
+# ou à la main (onglet Actions > Run workflow).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un seul déploiement prod à la fois, sans jamais annuler celui en cours.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # JOB 1 : lint
+  # Rôle : vérifier la qualité et le style du code avec ESLint.
+  # Tourne en parallèle avec typecheck et audit.
+  # ─────────────────────────────────────────────────────────────
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Lancer ESLint
+        run: npm run lint
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 2 : typecheck
+  # Rôle : vérifier qu'il n'y a aucune erreur de types TypeScript.
+  # Tourne en parallèle avec lint et audit.
+  # ─────────────────────────────────────────────────────────────
+  typecheck:
+    name: Vérification TypeScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier les types
+        run: npx tsc --noEmit
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 3 : audit
+  # Rôle : détecter les failles de sécurité connues dans les
+  # dépendances de production (échoue si gravité "high" ou plus).
+  # Tourne en parallèle avec lint et typecheck.
+  # ─────────────────────────────────────────────────────────────
+  audit:
+    name: Audit de sécurité
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Auditer les dépendances de production
+        run: npm audit --omit=dev --audit-level=high
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 4 : build
+  # Rôle : vérifier que l'application Next.js se construit,
+  # une fois les 3 contrôles réussis (needs).
+  # ─────────────────────────────────────────────────────────────
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck, audit]
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire l'application
+        run: npm run build
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 5 : docker-build
+  # Rôle : construire l'image Docker de l'application, avec le
+  # SHA du commit comme tag. L'image n'est pas poussée (simulation).
+  # Tourne en parallèle avec compose-validate.
+  # ─────────────────────────────────────────────────────────────
+  docker-build:
+    name: Build image Docker
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Construire l'image Docker
+        run: docker build -t nextjs-ci-demo:${{ github.sha }} .
+
+      - name: Lister l'image construite
+        run: docker image ls nextjs-ci-demo
+
+      - name: Simuler la publication de l'image
+        run: echo "Push simulé de nextjs-ci-demo:${{ github.sha }} vers un registre (factice)"
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 6 : compose-validate
+  # Rôle : vérifier que le fichier docker-compose.yml est valide
+  # (syntaxe et variables), sans rien démarrer.
+  # Tourne en parallèle avec docker-build.
+  # ─────────────────────────────────────────────────────────────
+  compose-validate:
+    name: Validation Docker Compose
+    runs-on: ubuntu-latest
+    needs: build
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Valider docker-compose.yml
+        run: docker compose config --quiet
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 7 : deploy
+  # Rôle : déployer en production avec Docker Compose (simulé).
+  # Attend docker-build ET compose-validate.
+  # Utilise l'environnement "prod" (ses secrets et variables).
+  # ─────────────────────────────────────────────────────────────
+  deploy:
+    name: Déploiement prod
+    runs-on: ubuntu-latest
+    needs: [docker-build, compose-validate]
+    environment: prod
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Simuler le déploiement Docker Compose
+        run: |
+          echo "Environnement : $APP_ENV"
+          echo "Connexion simulée : ssh $SSH_USER@$SSH_HOST"
+          echo "Dossier : $DEPLOY_PATH"
+          echo "Commande simulée : IMAGE_TAG=$IMAGE_TAG docker compose pull"
+          echo "Commande simulée : IMAGE_TAG=$IMAGE_TAG docker compose up -d --remove-orphans"
+          echo "Déploiement simulé (valeurs factices)"
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 8 : smoke-test
+  # Rôle : vérifier que l'application répond après le déploiement
+  # (simulé). Attend la fin du deploy.
+  # ─────────────────────────────────────────────────────────────
+  smoke-test:
+    name: Test de fumée
+    runs-on: ubuntu-latest
+    needs: deploy
+    environment: prod
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+    steps:
+      - name: Simuler la vérification de l'application
+        run: |
+          echo "Vérification de l'application $APP_ENV sur $SSH_HOST"
+          echo "Commande simulée : docker compose ps"
+          echo "Test de fumée simulé : OK"
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 9 : rollback
+  # Rôle : revenir à la version précédente si deploy ou smoke-test
+  # échoue. "if: failure()" le fait tourner uniquement en cas
+  # d'échec ; sinon il est ignoré.
+  # ─────────────────────────────────────────────────────────────
+  rollback:
+    name: Rollback
+    runs-on: ubuntu-latest
+    needs: [deploy, smoke-test]
+    if: failure()
+    environment: prod
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+    steps:
+      - name: Simuler le retour à la version précédente
+        run: |
+          echo "Échec détecté : retour à la version précédente"
+          echo "Connexion simulée : ssh $SSH_USER@$SSH_HOST"
+          echo "Commande simulée : cd $DEPLOY_PATH && docker compose up -d (image précédente)"
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 10 : notify
+  # Rôle : afficher le résultat final de chaque étape clé.
+  # "if: always()" le fait tourner dans tous les cas.
+  # ─────────────────────────────────────────────────────────────
+  notify:
+    name: Notification
+    runs-on: ubuntu-latest
+    needs: [deploy, smoke-test, rollback]
+    if: always()
+    steps:
+      - name: Afficher le résultat
+        run: |
+          echo "Deploy : ${{ needs.deploy.result }}"
+          echo "Smoke test : ${{ needs.smoke-test.result }}"
+          echo "Rollback : ${{ needs.rollback.result }}"

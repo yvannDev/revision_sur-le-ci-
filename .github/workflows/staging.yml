@@ -1,0 +1,171 @@
+name: Deploy Staging
+
+# Le staging se lance à la main (onglet Actions > Run workflow),
+# pour ne pas se déclencher en même temps que le workflow dev.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un seul déploiement staging à la fois, sans annuler celui en cours.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # JOB 1 : lint
+  # Rôle : vérifier la qualité et le style du code avec ESLint.
+  # Tourne en parallèle avec typecheck et audit.
+  # ─────────────────────────────────────────────────────────────
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Lancer ESLint
+        run: npm run lint
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 2 : typecheck
+  # Rôle : vérifier qu'il n'y a aucune erreur de types TypeScript.
+  # Tourne en parallèle avec lint et audit.
+  # ─────────────────────────────────────────────────────────────
+  typecheck:
+    name: Vérification TypeScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier les types
+        run: npx tsc --noEmit
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 3 : audit
+  # Rôle : détecter les failles de sécurité connues dans les
+  # dépendances de production (échoue si gravité "high" ou plus).
+  # Tourne en parallèle avec lint et typecheck.
+  # ─────────────────────────────────────────────────────────────
+  audit:
+    name: Audit de sécurité
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Auditer les dépendances de production
+        run: npm audit --omit=dev --audit-level=high
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 4 : build
+  # Rôle : construire l'application, une fois les 3 contrôles réussis.
+  # Attend lint + typecheck + audit grâce à "needs".
+  # ─────────────────────────────────────────────────────────────
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck, audit]
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire l'application
+        run: npm run build
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 5 : deploy
+  # Rôle : déployer sur le serveur staging.
+  # Utilise l'environnement "staging" (ses secrets et variables).
+  # Attend la fin du build.
+  # ─────────────────────────────────────────────────────────────
+  deploy:
+    name: Déploiement staging
+    runs-on: ubuntu-latest
+    needs: build
+    environment: staging
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+    steps:
+      - name: Simuler le déploiement
+        run: |
+          echo "Environnement : $APP_ENV"
+          echo "Cible : $SSH_USER@$SSH_HOST:$DEPLOY_PATH"
+          echo "Déploiement simulé (valeurs factices)"
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 6 : smoke-test
+  # Rôle : vérifier que l'application répond après le déploiement.
+  # Attend la fin du deploy.
+  # ─────────────────────────────────────────────────────────────
+  smoke-test:
+    name: Test de fumée
+    runs-on: ubuntu-latest
+    needs: deploy
+    environment: staging
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+    steps:
+      - name: Simuler la vérification de l'application
+        run: |
+          echo "Vérification de l'application $APP_ENV sur $SSH_HOST"
+          echo "Test de fumée simulé : OK"
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 7 : notify
+  # Rôle : afficher le résultat final du déploiement.
+  # "if: always()" le fait tourner même si deploy ou smoke-test échoue.
+  # ─────────────────────────────────────────────────────────────
+  notify:
+    name: Notification
+    runs-on: ubuntu-latest
+    needs: [deploy, smoke-test]
+    if: always()
+    steps:
+      - name: Afficher le résultat
+        run: |
+          echo "Deploy : ${{ needs.deploy.result }}"
+          echo "Smoke test : ${{ needs.smoke-test.result }}"
